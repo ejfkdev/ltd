@@ -24,7 +24,7 @@ jobs:
             upx: true
           - goos: windows
             goarch: arm64
-            upx: true
+            upx: false # UPX 4.x does not support win64/arm64
           - goos: darwin
             goarch: amd64
             upx: false
