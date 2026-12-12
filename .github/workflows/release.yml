@@ -1,0 +1,98 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            upx: true
+          - goos: linux
+            goarch: arm64
+            upx: true
+          - goos: windows
+            goarch: amd64
+            upx: true
+          - goos: windows
+            goarch: arm64
+            upx: true
+          - goos: darwin
+            goarch: amd64
+            upx: false
+          - goos: darwin
+            goarch: arm64
+            upx: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install UPX
+        if: matrix.upx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y upx-ucl
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          out="ltd"
+          if [ "$GOOS" = "windows" ]; then out="ltd.exe"; fi
+          go build -trimpath -ldflags="-s -w" -o "$out" .
+          echo "ASSET=ltd-${GOOS}-${GOARCH}" >> "$GITHUB_ENV"
+          if [ "$GOOS" = "windows" ]; then
+            mv "$out" "ltd-${GOOS}-${GOARCH}.exe"
+          else
+            mv "$out" "ltd-${GOOS}-${GOARCH}"
+          fi
+
+      - name: Compress with UPX
+        if: matrix.upx
+        run: upx --best --lzma "ltd-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ltd-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ltd-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ltd-*
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release create "$tag" ltd-* \
+            --title "$tag" \
+            --notes "ltd $tag — download an llms.txt documentation index as markdown files.
+
+          Binaries for Linux (amd64/arm64), Windows (amd64/arm64, UPX-compressed) and macOS (amd64/arm64).
+
+          Usage:
+            ltd https://code.claude.com/docs/llms.txt
+
+          See https://github.com/${{ github.repository }} for full documentation."

@@ -1,0 +1,7 @@
+# binaries
+/ltd
+/ltd.exe
+/dist/
+
+# OS
+.DS_Store
